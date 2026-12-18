@@ -1,0 +1,2152 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Короли и Замки 3D — Онлайн Война (до 6 игроков)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b1016;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+      touch-action: none;
+      height: 100dvh;
+    }
+    @media (orientation: landscape) and (max-height: 520px), (max-height: 520px) {
+      .mob-hide-text { display: none; }
+      #castlePanel { width: 132px !important; padding: 5px !important; }
+      #minimap { width: 88px !important; height: 88px !important; }
+      #hudBottomLeft { padding: 4px 8px !important; }
+      #hudBottomLeft .hp-bar-wrap { width: 104px !important; }
+      #joystickZone { width: 96px !important; height: 96px !important; }
+      #joystickKnob { width: 38px !important; height: 38px !important; }
+      #tSlash { width: 58px !important; height: 58px !important; }
+    }
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 12px rgba(250, 204, 21, 0.35); }
+      50% { box-shadow: 0 0 22px rgba(250, 204, 21, 0.75); }
+    }
+    .target-pulse {
+      animation: pulseGlow 1.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-[#0b1016] text-slate-100 flex flex-col h-[100dvh] w-screen overflow-hidden" style="padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right);">
+
+  <!-- Top Royal HUD -->
+  <header class="flex items-center justify-between px-2.5 py-1.5 sm:py-2 bg-slate-950/95 border-b border-amber-700/50 z-20 shrink-0 gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="text-amber-400 font-black text-xs sm:text-base tracking-wide truncate">👑 КОРОЛИ 3D</span>
+      <span id="netBadge" class="text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-semibold shrink-0">
+        Офлайн (ИИ)
+      </span>
+    </div>
+
+    <!-- Kingdom & Army Summary -->
+    <div class="flex items-center gap-2 bg-slate-900 px-2.5 py-1 rounded-lg border border-amber-500/40 text-[11px] sm:text-xs font-extrabold shrink-0">
+      <span class="text-amber-300" title="Захваченные замки">🏰 <span id="castlesOwned">1</span>/6</span>
+      <span class="text-slate-600">|</span>
+      <span class="text-sky-300" title="Мечники">⚔️ <span id="cntSword">50</span></span>
+      <span class="text-emerald-300" title="Лучники">🏹 <span id="cntArch">30</span></span>
+      <span class="text-slate-200" title="Щитоносцы">🛡️ <span id="cntShield">30</span></span>
+    </div>
+
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btnFullscreen" type="button" title="Полный экран" class="px-2 py-1 text-xs sm:text-sm rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+        ⛶
+      </button>
+      <button id="btnMobileToggle" type="button" title="Управление для телефона" class="px-2 py-1 text-xs sm:text-sm rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+        📱
+      </button>
+      <button id="btnMute" type="button" title="Звук" class="px-2 py-1 text-xs sm:text-sm rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition">
+        🔊
+      </button>
+      <button id="btnLobby" type="button" title="Меню / Онлайн" class="px-2.5 py-1 text-xs sm:text-sm rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold transition">
+        🌐 Меню
+      </button>
+    </div>
+  </header>
+
+  <!-- Main 3D Viewport -->
+  <main id="gameContainer" class="relative flex-1 w-full h-full overflow-hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Royal Minimap (Top-Right) -->
+    <canvas id="minimap" width="132" height="132" class="hidden absolute top-3 right-3 rounded-xl border-2 border-amber-500/65 bg-slate-950/80 shadow-xl z-10 pointer-events-none"></canvas>
+
+    <!-- Clickable Castle Target List (Top-Left, collapsible on phone!) -->
+    <div id="castlePanel" class="hidden absolute top-2 left-2 bg-slate-950/85 backdrop-blur-md border border-amber-600/50 rounded-xl p-1.5 sm:p-2 z-10 shadow-xl w-36 sm:w-52">
+      <button id="btnToggleCastleList" type="button" class="w-full text-[10px] font-black text-amber-400 uppercase tracking-wider flex items-center justify-between gap-1">
+        <span>🎯 <span class="mob-hide-text">Цель (нажмите)</span><span class="sm:hidden">Замки</span></span>
+        <span class="flex items-center gap-1">
+          <span id="targetLabel" class="text-[9px] text-slate-300 truncate max-w-[60px]">Авто</span>
+          <span id="castleFoldIcon" class="text-[9px] text-amber-300">▾</span>
+        </span>
+      </button>
+      <div id="castleList" class="flex flex-col gap-1 mt-1.5"></div>
+    </div>
+
+    <!-- Event Banner -->
+    <div id="bannerBox" class="hidden pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 bg-slate-950/92 border-2 border-amber-400 px-4 py-1.5 rounded-xl text-center shadow-2xl z-10 max-w-[85%]">
+      <p id="bannerText" class="text-xs sm:text-sm font-black text-amber-300 truncate"></p>
+    </div>
+
+    <!-- King Health HUD (Bottom-Left on Desktop, Top-Center-Bottom on Mobile to avoid overlap) -->
+    <div id="hudBottomLeft" class="hidden pointer-events-none absolute bottom-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-700/80 px-3 py-2 rounded-xl text-xs font-bold z-10 shadow-xl">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <span class="text-amber-300 truncate max-w-[110px]">👑 <span id="kingNameHud">Король</span></span>
+        <span id="kingHpText" class="text-white shrink-0">300 / 300</span>
+      </div>
+      <div class="hp-bar-wrap w-32 sm:w-40 h-2 bg-slate-800 rounded-full overflow-hidden">
+        <div id="kingHpBar" class="h-full bg-gradient-to-r from-red-500 via-amber-400 to-emerald-400 transition-all duration-150" style="width: 100%;"></div>
+      </div>
+      <div class="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+        <span>Приказ: <span id="stanceText" class="text-sky-300 font-bold">За мной!</span></span>
+        <span id="killsHud" class="text-amber-400/90 font-bold">💀 0</span>
+      </div>
+    </div>
+
+    <!-- Desktop Army Command Bar (strictly hidden until match starts!) -->
+    <div id="cmdBar" class="hidden absolute bottom-3 left-1/2 -translate-x-1/2 bg-slate-950/88 backdrop-blur-md border border-amber-600/50 rounded-xl p-1 gap-1.5 z-10 shadow-xl">
+      <button id="btnCmdFollow" type="button" class="px-3 py-1.5 text-xs rounded-lg font-bold bg-sky-600 text-white transition">1: 🚩 За мной</button>
+      <button id="btnCmdAttack" type="button" class="px-3 py-1.5 text-xs rounded-lg font-bold bg-slate-800 text-slate-200 hover:bg-red-700 transition">2: ⚔️ В атаку!</button>
+      <button id="btnCmdShield" type="button" class="px-3 py-1.5 text-xs rounded-lg font-bold bg-slate-800 text-slate-200 hover:bg-emerald-700 transition">3: 🛡️ Стена щитов</button>
+    </div>
+
+    <!-- Mobile Touch Controls (Horizontal Phone Optimized) -->
+    <div id="touchControls" class="hidden absolute inset-x-0 px-3 sm:px-4 flex justify-between items-end pointer-events-none z-10" style="bottom: max(12px, env(safe-area-inset-bottom));">
+      <div id="joystickZone" class="pointer-events-auto relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-slate-900/55 border-2 border-amber-400/60 backdrop-blur-sm flex items-center justify-center touch-none shadow-lg">
+        <div class="w-14 h-14 sm:w-16 sm:h-16 rounded-full border border-amber-300/25 pointer-events-none"></div>
+        <div id="joystickKnob" class="absolute w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 border-2 border-amber-200 shadow-md pointer-events-none" style="transform: translate(0px, 0px);"></div>
+      </div>
+
+      <div class="pointer-events-auto flex flex-col gap-1.5 items-end">
+        <div class="flex gap-1.5">
+          <button id="tCamReset" type="button" title="Камера за спиной" class="px-2.5 py-1.5 bg-slate-800/90 border border-slate-500 rounded-xl text-[11px] font-bold text-amber-300 shadow active:scale-95">📹</button>
+          <button id="tFollow" type="button" class="px-2.5 py-1.5 bg-sky-600 border-2 border-sky-300 rounded-xl text-[11px] font-bold text-white shadow active:scale-95">🚩 За мной</button>
+          <button id="tShield" type="button" class="px-2.5 py-1.5 bg-slate-800/90 border border-slate-500 rounded-xl text-[11px] font-bold text-white shadow active:scale-95">🛡️ Щит</button>
+        </div>
+        <div class="flex gap-2 items-end">
+          <button id="tAttack" type="button" class="px-3.5 py-2.5 bg-slate-800/90 border border-slate-500 rounded-xl text-xs font-extrabold text-white shadow active:scale-95">⚔️ В атаку</button>
+          <button id="tSlash" type="button" class="w-16 h-16 rounded-full bg-gradient-to-br from-amber-400 to-orange-600 border-2 border-amber-200 text-slate-950 font-black text-[10px] shadow-xl active:scale-90 flex flex-col items-center justify-center">
+            <span class="text-xl leading-none">⚔️</span>
+            <span>УДАР</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory Overlay -->
+    <div id="victoryModal" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4 z-30">
+      <div class="max-w-sm w-full bg-slate-900 border-2 border-amber-400 rounded-2xl p-5 text-center shadow-2xl">
+        <div class="text-5xl mb-2">🏆👑</div>
+        <h2 class="text-2xl font-black text-amber-400 mb-1">ВЕЛИКАЯ ПОБЕДА!</h2>
+        <p class="text-xs text-slate-300 mb-3">Все 6 замков теперь принадлежат вашему королевству!</p>
+        <p id="victoryStats" class="text-sm font-bold text-sky-300 mb-4">Побеждено врагов: 0</p>
+        <div class="flex gap-2">
+          <button id="btnContinuePlay" type="button" class="flex-1 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-bold text-slate-200">Осмотреться</button>
+          <button id="btnPlayAgain" type="button" class="flex-1 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-xs">Сыграть снова</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Orientation Hint (Forces Horizontal Mode on Phones) -->
+    <div id="rotateHint" class="hidden absolute inset-0 bg-slate-950/96 z-40 flex flex-col items-center justify-center p-6 text-center">
+      <div class="text-6xl mb-3 animate-pulse">📱🔄</div>
+      <h2 class="text-xl font-black text-amber-400 mb-1.5">Включите горизонтальный режим</h2>
+      <p class="text-xs text-slate-300 mb-5 max-w-xs">Поверните телефон на бок или нажмите кнопку ниже, чтобы играть в горизонтальном (альбомном) формате!</p>
+      <div class="flex flex-col gap-2 w-full max-w-[230px]">
+        <button id="btnForceLandscape" type="button" class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-black text-sm shadow-lg active:scale-95">📐 Горизонтально (Полный экран)</button>
+        <button id="btnDismissRotate" type="button" class="w-full py-1.5 px-4 rounded-xl bg-slate-800/80 border border-slate-600 text-[11px] font-bold text-slate-300">Продолжить без поворота</button>
+      </div>
+    </div>
+
+    <!-- Lobby Modal -->
+    <div id="lobbyModal" class="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-30 overflow-y-auto">
+      <div class="max-w-2xl w-full bg-slate-900/95 border-2 border-amber-500/70 rounded-2xl p-3 sm:p-5 text-center shadow-2xl my-auto">
+        <div class="flex items-center justify-center gap-2 mb-1">
+          <span class="text-2xl sm:text-3xl">👑🏰</span>
+          <h1 class="text-lg sm:text-2xl font-black text-amber-400">
+            Короли и Замки 3D
+          </h1>
+        </div>
+        <p class="text-[11px] sm:text-xs text-slate-300 mb-2.5">
+          Огромный мир с 6 замками! Ведите в бой <b>50 мечников</b>, <b>30 лучников</b> и <b>30 щитоносцев</b>. Захватите все чужие крепости!
+        </p>
+
+        <div class="grid grid-cols-2 gap-2 text-left mb-2">
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5">
+            <div>
+              <label for="playerNameInput" class="block text-[11px] font-bold text-slate-300 uppercase mb-1">1. Имя Короля</label>
+              <input id="playerNameInput" type="text" maxlength="14" placeholder="Например: Искандар" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs sm:text-sm focus:outline-none focus:border-amber-500" />
+            </div>
+            <div>
+              <div class="flex items-center justify-between text-[11px] font-bold text-slate-300 uppercase mb-1">
+                <span>🎯 Чувствительность камеры</span>
+                <span id="sensValText" class="text-amber-400">1.0x</span>
+              </div>
+              <input id="sensSlider" type="range" min="0.3" max="2.0" step="0.1" value="1.0" class="w-full accent-amber-500 cursor-pointer" />
+            </div>
+          </div>
+
+          <div class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="text-xs font-bold text-amber-400 uppercase tracking-wider">🌐 Онлайн до 6 королей (4 цифры)</div>
+            <div class="flex items-center gap-2">
+              <button id="btnHost" type="button" class="flex-1 py-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs sm:text-sm transition">
+                Создать комнату
+              </button>
+              <div id="hostCodeBox" class="hidden items-center gap-1.5 bg-slate-800 px-2.5 py-1 rounded-lg border border-sky-500/50">
+                <span id="hostCodeText" class="font-mono font-extrabold text-amber-300 text-xs sm:text-sm">----</span>
+                <button id="btnCopyCode" type="button" class="text-xs text-sky-300 hover:text-white" title="Копировать код">📋</button>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="joinInput" type="text" inputmode="numeric" maxlength="4" placeholder="Код (4 цифры)" class="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs focus:outline-none focus:border-amber-500 font-mono tracking-widest" />
+              <button id="btnJoin" type="button" class="py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-extrabold text-xs transition">
+                Войти
+              </button>
+            </div>
+            <div id="lobbyStartHostWrap" class="hidden">
+              <button id="btnStartCoop" type="button" class="w-full py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition">
+                ▶ Начать войну (<span id="coopCount">1</span>/6)
+              </button>
+            </div>
+            <p id="netStatus" class="text-[11px] text-slate-400 min-h-[16px]">Один 4-значный код для 2–6 игроков!</p>
+          </div>
+        </div>
+
+        <div class="text-[10px] sm:text-[11px] text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-2 mb-2.5 text-left">
+          <b class="text-slate-200">WASD / Джойстик:</b> движение Короля • <b class="text-slate-200">ЛКМ / ⚔️:</b> удар мечом • <b class="text-slate-200">Нажмите на имя замка</b> (слева или в 3D), чтобы атаковать его • <b class="text-slate-200">1-2-3:</b> За мной / В атаку / Стена щитов
+        </div>
+
+        <button id="btnPlaySolo" type="button" class="w-full py-2.5 px-6 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black text-sm sm:text-base shadow-lg transition transform active:scale-95">
+          👑 Начать войну против 5 королей (Офлайн)
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('gameCanvas');
+      const container = document.getElementById('gameContainer');
+      const minimap = document.getElementById('minimap');
+      const mctx = minimap.getContext('2d');
+      const castlePanel = document.getElementById('castlePanel');
+      const castleList = document.getElementById('castleList');
+      const targetLabel = document.getElementById('targetLabel');
+
+      // UI refs
+      const netBadge = document.getElementById('netBadge');
+      const castlesOwnedEl = document.getElementById('castlesOwned');
+      const cntSwordEl = document.getElementById('cntSword');
+      const cntArchEl = document.getElementById('cntArch');
+      const cntShieldEl = document.getElementById('cntShield');
+      const kingNameHud = document.getElementById('kingNameHud');
+      const kingHpText = document.getElementById('kingHpText');
+      const kingHpBar = document.getElementById('kingHpBar');
+      const stanceText = document.getElementById('stanceText');
+      const killsHud = document.getElementById('killsHud');
+      const bannerBox = document.getElementById('bannerBox');
+      const bannerText = document.getElementById('bannerText');
+      const hudBottomLeft = document.getElementById('hudBottomLeft');
+      const cmdBar = document.getElementById('cmdBar');
+      const touchControls = document.getElementById('touchControls');
+      const joystickZone = document.getElementById('joystickZone');
+      const joystickKnob = document.getElementById('joystickKnob');
+      const rotateHint = document.getElementById('rotateHint');
+      const victoryModal = document.getElementById('victoryModal');
+      const victoryStats = document.getElementById('victoryStats');
+      const btnMobileToggle = document.getElementById('btnMobileToggle');
+      const btnMute = document.getElementById('btnMute');
+      const btnLobby = document.getElementById('btnLobby');
+      const lobbyModal = document.getElementById('lobbyModal');
+      const playerNameInput = document.getElementById('playerNameInput');
+      const sensSlider = document.getElementById('sensSlider');
+      const sensValText = document.getElementById('sensValText');
+      const btnHost = document.getElementById('btnHost');
+      const hostCodeBox = document.getElementById('hostCodeBox');
+      const hostCodeText = document.getElementById('hostCodeText');
+      const btnCopyCode = document.getElementById('btnCopyCode');
+      const joinInput = document.getElementById('joinInput');
+      const btnJoin = document.getElementById('btnJoin');
+      const lobbyStartHostWrap = document.getElementById('lobbyStartHostWrap');
+      const btnStartCoop = document.getElementById('btnStartCoop');
+      const coopCount = document.getElementById('coopCount');
+      const netStatus = document.getElementById('netStatus');
+      const btnPlaySolo = document.getElementById('btnPlaySolo');
+
+      // Audio (Web Audio API procedural SFX)
+      let audioCtx = null, isMuted = false;
+      function initAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      }
+      function playSound(type) {
+        if (isMuted || !audioCtx) return;
+        try {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          if (type === 'sword') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(580, now);
+            osc.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+            gain.gain.setValueAtTime(0.13, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+            osc.start(now); osc.stop(now + 0.1);
+          } else if (type === 'hit') {
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(220, now);
+            osc.frequency.exponentialRampToValueAtTime(90, now + 0.06);
+            gain.gain.setValueAtTime(0.07, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+            osc.start(now); osc.stop(now + 0.07);
+          } else if (type === 'horn') {
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(196, now);
+            osc.frequency.linearRampToValueAtTime(294, now + 0.25);
+            gain.gain.setValueAtTime(0.15, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+            osc.start(now); osc.stop(now + 0.5);
+          } else if (type === 'capture') {
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(392, now);
+            osc.frequency.setValueAtTime(523, now + 0.12);
+            osc.frequency.setValueAtTime(659, now + 0.24);
+            osc.frequency.setValueAtTime(784, now + 0.36);
+            gain.gain.setValueAtTime(0.2, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+            osc.start(now); osc.stop(now + 0.6);
+          }
+        } catch (e) {}
+      }
+
+      // 6 Faction Colors & Castle Positions on a HUGE 280x280 Map
+      const FACTIONS = [
+        { id: 0, name: 'Синее Королевство', color: 0x2563eb, hex: '#3b82f6', x: 0,    z: 92 },
+        { id: 1, name: 'Красная Орда',      color: 0xdc2626, hex: '#ef4444', x: 0,    z: -92 },
+        { id: 2, name: 'Золотой Союз',      color: 0xd97706, hex: '#f59e0b', x: -86,  z: 48 },
+        { id: 3, name: 'Изумрудный Клан',   color: 0x059669, hex: '#10b981', x: 86,   z: 48 },
+        { id: 4, name: 'Пурпурный Орден',   color: 0x7c3aed, hex: '#8b5cf6', x: -86,  z: -48 },
+        { id: 5, name: 'Чёрная Цитадель',   color: 0x475569, hex: '#94a3b8', x: 86,   z: -48 }
+      ];
+
+      // Army Counts per King: 50 Swordsmen + 30 Archers + 30 Shield Guards = 110 soldiers!
+      const SWORD_COUNT = 50;
+      const ARCHER_COUNT = 30;
+      const SHIELD_COUNT = 30;
+      const SOLDIERS_PER_KING = SWORD_COUNT + ARCHER_COUNT + SHIELD_COUNT;
+
+      // Three.js Globals
+      let scene, camera, renderer, sunLight;
+      let castles = [];
+      let castleSprites = []; // for raycast clicking on 3D nameplates
+      let kings = [];
+      let arrows = [];
+      let sparks = [];
+      let corpses = [];
+      let clouds = [];
+      let instBody = null, instHead = null, instShield = null, instSword = null, instBow = null, instHelm = null;
+      const totalSoldierSlots = 6 * SOLDIERS_PER_KING;
+      const dummy = new THREE.Object3D();
+      const tmpColor = new THREE.Color();
+      const tmpVec = new THREE.Vector3();
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+
+      // Shared FX geometries & materials (zero GPU memory leaks!)
+      let sharedArrowGeo = null, sharedArrowMat = null;
+      let sharedSparkGeo = null;
+      const sparkMatCache = {};
+
+      function getSparkMat(hexColor) {
+        if (!sparkMatCache[hexColor]) {
+          sparkMatCache[hexColor] = new THREE.MeshBasicMaterial({ color: hexColor, transparent: true, opacity: 0.95 });
+        }
+        return sparkMatCache[hexColor];
+      }
+
+      // State
+      let playing = false;
+      let victoryShown = false;
+      let mode = 'OFFLINE'; // 'OFFLINE' | 'HOST' | 'CLIENT'
+      let myFactionId = 0;
+      let myStance = 'FOLLOW';
+      let targetCastleId = null;
+      let targetRing = null;
+      let kingAuraRing = null;
+      let castleButtons = [];
+      let myKills = 0;
+      let animId = null, lastTime = 0;
+      let camYaw = 0, camOffsetYaw = 0, camPitch = 0.28;
+      let camManualTimer = 0; // pauses auto-recenter briefly after dragging camera
+      let bannerTimer = 0, netSendTimer = 0, arrowTimer = 0, reinforceTimer = 0, combatTimer = 0, castleDefTimer = 0;
+      let uiRefreshTimer = 0, slashCd = 0, slashAnim = 0;
+
+      let sensMult = 1.0, playerName = '';
+      try {
+        const sn = localStorage.getItem('king3d_name'); if (sn) playerNameInput.value = sn;
+        const ss = localStorage.getItem('king3d_sens');
+        if (ss) {
+          sensMult = Math.max(0.3, Math.min(2.0, parseFloat(ss) || 1.0));
+          sensSlider.value = String(sensMult); sensValText.textContent = sensMult.toFixed(1) + 'x';
+        }
+      } catch (e) {}
+      sensSlider.addEventListener('input', () => {
+        sensMult = parseFloat(sensSlider.value) || 1.0;
+        sensValText.textContent = sensMult.toFixed(1) + 'x';
+        try { localStorage.setItem('king3d_sens', String(sensMult)); } catch (e) {}
+      });
+
+      let lastMouseX = null, lastMouseY = null, mouseDownPos = null;
+      let lastTouchX = null, lastTouchY = null, touchStartPos = null;
+      const keys = {};
+      const touchDir = { x: 0, y: 0 };
+
+      let mobileMode = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
+      let rotateDismissed = false;
+      function checkOrientation() {
+        const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+        const isPortrait = window.innerHeight > window.innerWidth;
+        rotateHint.classList.toggle('hidden', !(isTouch && isPortrait && !rotateDismissed));
+      }
+            function lockLandscape() {
+        const el = document.documentElement;
+        try {
+          if (mobileMode && !document.fullscreenElement && el.requestFullscreen) {
+            el.requestFullscreen().then(() => {
+              if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(() => {});
+              }
+            }).catch(() => {});
+          } else if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {});
+          }
+        } catch (e) {}
+      }
+      document.getElementById('btnForceLandscape').addEventListener('click', () => {
+        lockLandscape();
+        rotateDismissed = true;
+        rotateHint.classList.add('hidden');
+      });
+      document.getElementById('btnDismissRotate').addEventListener('click', () => {
+        rotateDismissed = true; rotateHint.classList.add('hidden');
+      });
+
+      function syncMobileUI() {
+        btnMobileToggle.className = mobileMode
+          ? 'px-2 py-1 text-xs sm:text-sm rounded-lg bg-amber-500 border border-amber-300 text-slate-950 font-bold transition'
+          : 'px-2 py-1 text-xs sm:text-sm rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition';
+        touchControls.classList.toggle('hidden', !(mobileMode && playing));
+        if (mobileMode) {
+          // Place King HP cleanly at top-center so it NEVER overlaps castlePanel (top-left) or minimap (top-right)!
+          hudBottomLeft.style.bottom = 'auto';
+          hudBottomLeft.style.top = '10px';
+          hudBottomLeft.style.left = '50%';
+          hudBottomLeft.style.transform = 'translateX(-50%)';
+          cmdBar.classList.add('hidden');
+          cmdBar.classList.remove('flex');
+        } else {
+          hudBottomLeft.style.top = 'auto';
+          hudBottomLeft.style.bottom = '12px';
+          hudBottomLeft.style.left = '12px';
+          hudBottomLeft.style.transform = 'none';
+          if (playing) {
+            cmdBar.classList.remove('hidden');
+            cmdBar.classList.add('flex');
+          } else {
+            cmdBar.classList.add('hidden');
+            cmdBar.classList.remove('flex');
+          }
+        }
+        checkOrientation();
+      }
+
+      // =========================================================
+      // PEERJS MULTIPLAYER (UP TO 6 KINGS, 4-DIGIT CODE)
+      // =========================================================
+      const PEER_CONFIG = {
+        debug: 0,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:global.stun.twilio.com:3478' }
+          ]
+        }
+      };
+      let peer = null, hostConns = [], clientConn = null, joinTimeoutId = null;
+
+      function cleanupPeer() {
+        if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+        hostConns.forEach(c => { try { c.close(); } catch (e) {} }); hostConns = [];
+        if (clientConn) { try { clientConn.close(); } catch (e) {} clientConn = null; }
+        if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+      }
+
+      function requireName() {
+        const v = playerNameInput.value.trim();
+        if (!v) { netStatus.textContent = 'Введите имя Короля!'; playerNameInput.focus(); return false; }
+        playerName = v;
+        try { localStorage.setItem('king3d_name', playerName); } catch (e) {}
+        return true;
+      }
+
+      function broadcastHost(msg) {
+        hostConns.forEach(c => { if (c.open) { try { c.send(msg); } catch (e) {} } });
+      }
+
+      function setupPeerHost(retry) {
+        initAudio();
+        if (!requireName()) return;
+        if (typeof Peer === 'undefined') { netStatus.textContent = 'Сеть недоступна.'; return; }
+        const tries = typeof retry === 'number' ? retry : 0;
+        const code4 = String(1000 + Math.floor(Math.random() * 9000));
+        netStatus.textContent = 'Создание комнаты...';
+        btnHost.disabled = true;
+        try {
+          cleanupPeer();
+          mode = 'HOST';
+          myFactionId = 0;
+          peer = new Peer('kingwar6-' + code4, PEER_CONFIG);
+          peer.on('open', () => {
+            btnHost.disabled = false;
+            hostCodeText.textContent = code4;
+            hostCodeBox.classList.remove('hidden'); hostCodeBox.classList.add('flex');
+            lobbyStartHostWrap.classList.remove('hidden');
+            coopCount.textContent = '1';
+            netStatus.textContent = `Код комнаты (до 6 королей): ${code4}`;
+          });
+          peer.on('connection', c => {
+            if (hostConns.length >= 5) { try { c.close(); } catch (e) {} return; }
+            const used = new Set([0, ...hostConns.map(x => x._fId)]);
+            let fId = 1;
+            while (used.has(fId) && fId < 6) fId++;
+            c._fId = fId;
+            hostConns.push(c);
+            c.on('open', () => {
+              coopCount.textContent = String(1 + hostConns.length);
+              netStatus.textContent = `Подключилось королей: ${1 + hostConns.length}/6`;
+              c.send({ type: 'welcome', factionId: fId });
+              if (playing) c.send({ type: 'start' });
+            });
+            c.on('data', d => {
+              if (!d || typeof d !== 'object') return;
+              const k = kings[fId];
+              if (d.type === 'hello' && k) {
+                k.isHuman = true; k.name = String(d.name || 'Король').slice(0, 14);
+              } else if (d.type === 'state' && k) {
+                k.x = Number(d.x) || k.x;
+                k.z = Number(d.z) || k.z;
+                k.yaw = Number(d.yaw) || k.yaw;
+                k.stance = (d.stance === 'ATTACK' || d.stance === 'SHIELD') ? d.stance : 'FOLLOW';
+              }
+            });
+            c.on('close', () => {
+              hostConns = hostConns.filter(x => x !== c);
+              if (kings[fId]) kings[fId].isHuman = false;
+              coopCount.textContent = String(1 + hostConns.length);
+            });
+          });
+          peer.on('error', err => {
+            btnHost.disabled = false;
+            if (err && err.type === 'unavailable-id' && tries < 3) { setupPeerHost(tries + 1); return; }
+            netStatus.textContent = 'Ошибка сети (' + (err.type || 'error') + ').';
+          });
+        } catch (e) { btnHost.disabled = false; }
+      }
+
+      function joinPeerFriend() {
+        initAudio();
+        if (!requireName()) return;
+        const target4 = joinInput.value.replace(/\D/g, '').slice(0, 4);
+        if (target4.length !== 4) { netStatus.textContent = 'Введите 4 цифры!'; return; }
+        netStatus.textContent = `Подключение к ${target4}...`;
+        btnJoin.disabled = true;
+        try {
+          cleanupPeer();
+          mode = 'CLIENT';
+          peer = new Peer(PEER_CONFIG);
+          peer.on('open', () => {
+            clientConn = peer.connect('kingwar6-' + target4, { reliable: true });
+            clientConn.on('open', () => {
+              btnJoin.disabled = false;
+              if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+              clientConn.send({ type: 'hello', name: playerName });
+              netStatus.textContent = 'Вы в комнате! Ждём старта войны...';
+              netBadge.textContent = '🟢 Онлайн Война';
+              netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500 text-emerald-300 font-semibold shrink-0';
+            });
+            clientConn.on('data', d => {
+              if (!d || typeof d !== 'object') return;
+              if (d.type === 'welcome') myFactionId = d.factionId;
+              else if (d.type === 'start') startMatch();
+              else if (d.type === 'sync') {
+                (d.kings || []).forEach((kd, idx) => {
+                  if (idx === myFactionId || !kings[idx]) return;
+                  kings[idx].x = kd.x; kings[idx].z = kd.z; kings[idx].yaw = kd.yaw;
+                  kings[idx].hp = kd.hp; kings[idx].stance = kd.stance;
+                });
+                let ownerChanged = false;
+                (d.castles || []).forEach((cd, idx) => {
+                  if (!castles[idx]) return;
+                  if (castles[idx].ownerId !== cd.o) {
+                    ownerChanged = true;
+                    castles[idx].ownerId = cd.o;
+                    setCastleFlagColor(castles[idx], cd.o);
+                  }
+                  castles[idx].hp = cd.hp;
+                });
+                if (ownerChanged) {
+                  castles.forEach(drawCastleLabel);
+                  updateCastlePanelUI();
+                }
+              }
+            });
+            clientConn.on('close', () => {
+              if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+              mode = 'OFFLINE';
+              showBanner('Соединение потеряно — переход в офлайн', 2.8);
+            });
+            joinTimeoutId = setTimeout(() => {
+              if (!clientConn || !clientConn.open) {
+                btnJoin.disabled = false;
+                netStatus.textContent = 'Комната не найдена.';
+              }
+            }, 12000);
+          });
+          peer.on('error', () => {
+            if (joinTimeoutId) { clearTimeout(joinTimeoutId); joinTimeoutId = null; }
+            btnJoin.disabled = false;
+            netStatus.textContent = 'Ошибка подключения.';
+          });
+        } catch (e) { btnJoin.disabled = false; }
+      }
+
+      // =========================================================
+      // THREE.JS HIGH-QUALITY 3D KINGDOM WORLD
+      // =========================================================
+      function initThree() {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x60a5fa);
+        scene.fog = new THREE.FogExp2(0xcbd5e1, 0.0029);
+
+        const rect = container.getBoundingClientRect();
+        camera = new THREE.PerspectiveCamera(62, Math.max(320, rect.width) / Math.max(300, rect.height), 0.25, 480);
+
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        renderer.setSize(Math.max(320, rect.width), Math.max(300, rect.height));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileMode ? 1.5 : 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+
+        // Crisp 3-point sunlit medieval atmosphere
+        scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x365314, 0.95));
+        sunLight = new THREE.DirectionalLight(0xfffbeb, 1.45);
+        sunLight.position.set(50, 95, 35);
+        sunLight.castShadow = true;
+        const smSize = mobileMode ? 1024 : 2048;
+        sunLight.shadow.mapSize.width = smSize;
+        sunLight.shadow.mapSize.height = smSize;
+        sunLight.shadow.camera.left = -52; sunLight.shadow.camera.right = 52;
+        sunLight.shadow.camera.top = 52; sunLight.shadow.camera.bottom = -52;
+        sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 220;
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+        scene.add(sunLight.target);
+
+        const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.4);
+        rimLight.position.set(-60, 40, -60);
+        scene.add(rimLight);
+
+        // Shared FX Geometries
+        sharedArrowGeo = new THREE.BoxGeometry(0.11, 0.11, 1.35);
+        sharedArrowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        sharedSparkGeo = new THREE.SphereGeometry(0.17, 5, 5);
+
+        buildHugeLand();
+        buildCastles();
+        initInstancedArmies();
+        initKings();
+      }
+
+      function makeCastleTex(kind) {
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        if (kind === 'stone') {
+          ctx.fillStyle = '#7b8794'; ctx.fillRect(0, 0, 256, 256);
+          for (let r = 0; r < 8; r++) {
+            const off = (r % 2) * 32;
+            for (let col = -1; col < 5; col++) {
+              const v = 128 + Math.floor(Math.random() * 34);
+              ctx.fillStyle = `rgb(${v},${v + 2},${v + 7})`;
+              ctx.fillRect(col * 64 + off + 2, r * 32 + 2, 60, 28);
+              ctx.strokeStyle = 'rgba(30,41,59,0.28)';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(col * 64 + off + 2, r * 32 + 2, 60, 28);
+            }
+          }
+          for (let i = 0; i < 900; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 3, 3);
+          }
+        } else if (kind === 'grass') {
+          ctx.fillStyle = '#3f6212'; ctx.fillRect(0, 0, 256, 256);
+          for (let i = 0; i < 3600; i++) {
+            const pick = Math.random();
+            if (pick < 0.38) ctx.fillStyle = 'rgba(101,163,13,0.26)';
+            else if (pick < 0.72) ctx.fillStyle = 'rgba(26,46,5,0.28)';
+            else ctx.fillStyle = 'rgba(132,204,22,0.18)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 3, 3 + Math.random() * 3);
+          }
+          // subtle meadow wildflowers
+          for (let i = 0; i < 30; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(254,240,138,0.45)' : 'rgba(255,255,255,0.35)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+          }
+        } else {
+          ctx.fillStyle = '#7c5d3b'; ctx.fillRect(0, 0, 256, 256);
+          for (let i = 0; i < 2000; i++) {
+            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(92,66,40,0.28)' : 'rgba(168,132,88,0.22)';
+            ctx.fillRect(Math.random() * 256, Math.random() * 256, 5, 5);
+          }
+        }
+        const t = new THREE.CanvasTexture(c);
+        t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.RepeatWrapping;
+        return t;
+      }
+
+      function setCastleFlagColor(c, ownerId) {
+        const col = FACTIONS[ownerId].color;
+        c.flagMat.color.setHex(col);
+        c.flagMat.emissive.setHex(col);
+        if (c.gateBannerMat) {
+          c.gateBannerMat.color.setHex(col);
+          c.gateBannerMat.emissive.setHex(col);
+        }
+      }
+
+      function buildHugeLand() {
+        // Sky Gradient Dome & Sun Glow
+        const skyC = document.createElement('canvas'); skyC.width = 16; skyC.height = 256;
+        const sctx = skyC.getContext('2d');
+        const g = sctx.createLinearGradient(0, 0, 0, 256);
+        g.addColorStop(0.0, '#1e3a8a');
+        g.addColorStop(0.38, '#2563eb');
+        g.addColorStop(0.65, '#60a5fa');
+        g.addColorStop(0.84, '#bae6fd');
+        g.addColorStop(1.0, '#fef3c7');
+        sctx.fillStyle = g; sctx.fillRect(0, 0, 16, 256);
+        scene.add(new THREE.Mesh(
+          new THREE.SphereGeometry(370, 24, 16),
+          new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(skyC), side: THREE.BackSide, fog: false })
+        ));
+
+        const sunDisc = new THREE.Mesh(
+          new THREE.SphereGeometry(13, 18, 18),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false })
+        );
+        sunDisc.position.set(130, 175, -155);
+        scene.add(sunDisc);
+
+        const sunHalo = new THREE.Mesh(
+          new THREE.SphereGeometry(22, 16, 16),
+          new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.25, fog: false })
+        );
+        sunHalo.position.copy(sunDisc.position);
+        scene.add(sunHalo);
+
+        // Drifting Fluffy Clouds
+        clouds = [];
+        const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, emissive: 0xe2e8f0, emissiveIntensity: 0.18, fog: false });
+        for (let i = 0; i < 16; i++) {
+          const cg = new THREE.Group();
+          const puffCount = 3 + (i % 3);
+          for (let p = 0; p < puffCount; p++) {
+            const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(6 + (p % 2) * 3.5, 1), cloudMat);
+            puff.position.set((p - 1.2) * 6.5, (p % 2) * 1.5, (Math.random() - 0.5) * 4);
+            puff.scale.set(1.25, 0.55, 0.9);
+            cg.add(puff);
+          }
+          cg.position.set((Math.random() - 0.5) * 320, 62 + Math.random() * 28, (Math.random() - 0.5) * 320);
+          cg.userData.speed = 1.6 + Math.random() * 2.2;
+          scene.add(cg);
+          clouds.push(cg);
+        }
+
+        // Huge Meadow Ground
+        const grassTex = makeCastleTex('grass'); grassTex.repeat.set(42, 42);
+        const ground = new THREE.Mesh(
+          new THREE.PlaneGeometry(310, 310),
+          new THREE.MeshStandardMaterial({ map: grassTex, roughness: 0.95 })
+        );
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Distant Snow-Capped Mountain Ring framing the valley
+        const mtnMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.95 });
+        const snowMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.7 });
+        for (let i = 0; i < 28; i++) {
+          const ang = (i / 28) * Math.PI * 2;
+          const dist = 165 + (i % 3) * 14;
+          const h = 28 + (i % 4) * 14;
+          const r = 20 + (i % 3) * 8;
+          const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 6), mtnMat);
+          m.position.set(Math.cos(ang) * dist, h / 2 - 2, Math.sin(ang) * dist);
+          m.rotation.y = ang;
+          scene.add(m);
+          if (h > 36) {
+            const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.36, h * 0.35, 6), snowMat);
+            cap.position.set(Math.cos(ang) * dist, h * 0.82 - 2, Math.sin(ang) * dist);
+            cap.rotation.y = ang;
+            scene.add(cap);
+          }
+        }
+
+        // Dirt Roads connecting all 6 Castles to Central Crossroads Plaza
+        const roadTex = makeCastleTex('road'); roadTex.repeat.set(2, 16);
+        const roadMat = new THREE.MeshStandardMaterial({ map: roadTex, roughness: 0.96 });
+        FACTIONS.forEach(f => {
+          const dist = Math.hypot(f.x, f.z);
+          const road = new THREE.Mesh(new THREE.PlaneGeometry(7.2, dist), roadMat);
+          road.rotation.x = -Math.PI / 2;
+          road.rotation.z = -Math.atan2(f.x, f.z);
+          road.position.set(f.x / 2, 0.03, f.z / 2);
+          road.receiveShadow = true;
+          scene.add(road);
+        });
+
+        // Central Stone Crossroads Plaza & Royal Monument
+        const plazaTex = makeCastleTex('stone'); plazaTex.repeat.set(4, 4);
+        const plaza = new THREE.Mesh(
+          new THREE.CircleGeometry(18.5, 32),
+          new THREE.MeshStandardMaterial({ map: plazaTex, roughness: 0.88 })
+        );
+        plaza.rotation.x = -Math.PI / 2; plaza.position.y = 0.05; plaza.receiveShadow = true;
+        scene.add(plaza);
+
+        const pedestal = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.2, 2.8, 1.4, 8),
+          new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
+        );
+        pedestal.position.y = 0.7; pedestal.castShadow = true; pedestal.receiveShadow = true;
+        const obelisk = new THREE.Mesh(
+          new THREE.ConeGeometry(1.1, 6.2, 4),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.25, emissive: 0xd97706, emissiveIntensity: 0.2 })
+        );
+        obelisk.position.y = 4.5; obelisk.castShadow = true;
+        scene.add(pedestal, obelisk);
+
+        // Glowing Golden Target Ring (highlights whichever castle you selected)
+        targetRing = new THREE.Mesh(
+          new THREE.RingGeometry(11.8, 14.3, 36),
+          new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.88 })
+        );
+        targetRing.rotation.x = -Math.PI / 2;
+        targetRing.position.y = 0.14;
+        targetRing.visible = false;
+        scene.add(targetRing);
+
+        // Glowing Player King Ground Aura
+        kingAuraRing = new THREE.Mesh(
+          new THREE.RingGeometry(1.0, 1.38, 24),
+          new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72 })
+        );
+        kingAuraRing.rotation.x = -Math.PI / 2;
+        kingAuraRing.position.y = 0.09;
+        scene.add(kingAuraRing);
+
+        // Layered Pine Forests & Boulders around the valley
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.92 });
+        const leafMats = [
+          new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 }),
+          new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 }),
+          new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.82 })
+        ];
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.92 });
+
+        for (let i = 0; i < 95; i++) {
+          const tx = (Math.random() - 0.5) * 255;
+          const tz = (Math.random() - 0.5) * 255;
+          if (Math.hypot(tx, tz) < 24) continue;
+          let nearCastle = false;
+          for (let f of FACTIONS) {
+            if (Math.hypot(tx - f.x, tz - f.z) < 22) { nearCastle = true; break; }
+          }
+          if (nearCastle) continue;
+
+          const scale = 0.85 + Math.random() * 0.55;
+          const lm = leafMats[i % leafMats.length];
+          const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.28 * scale, 0.45 * scale, 3.2 * scale, 6), trunkMat);
+          trunk.position.set(tx, 1.6 * scale, tz); trunk.castShadow = true;
+          const c1 = new THREE.Mesh(new THREE.ConeGeometry(2.3 * scale, 3.4 * scale, 7), lm);
+          c1.position.set(tx, 3.7 * scale, tz); c1.castShadow = true;
+          const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.65 * scale, 3.0 * scale, 7), lm);
+          c2.position.set(tx, 5.5 * scale, tz); c2.castShadow = true;
+          scene.add(trunk, c1, c2);
+        }
+
+        for (let i = 0; i < 36; i++) {
+          const rx = (Math.random() - 0.5) * 245;
+          const rz = (Math.random() - 0.5) * 245;
+          if (Math.hypot(rx, rz) < 22) continue;
+          let nearC = false;
+          for (let f of FACTIONS) if (Math.hypot(rx - f.x, rz - f.z) < 19) nearC = true;
+          if (nearC) continue;
+          const s = 0.8 + Math.random() * 1.4;
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockMat);
+          rock.position.set(rx, s * 0.4, rz);
+          rock.scale.set(1.2, 0.65, 1.0);
+          rock.rotation.y = Math.random() * Math.PI;
+          rock.castShadow = true; rock.receiveShadow = true;
+          scene.add(rock);
+        }
+      }
+
+      function buildCastles() {
+        castles = [];
+        castleSprites = [];
+        const stoneTex = makeCastleTex('stone'); stoneTex.repeat.set(2, 2);
+        const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.78 });
+        const darkStone = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.84 });
+        const woodMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.9 });
+        const brazierMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+
+        FACTIONS.forEach(f => {
+          const g = new THREE.Group();
+          g.position.set(f.x, 0, f.z);
+
+          // Courtyard paved floor
+          const yard = new THREE.Mesh(
+            new THREE.BoxGeometry(16.6, 0.14, 16.6),
+            new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 })
+          );
+          yard.position.y = 0.05; yard.receiveShadow = true;
+          g.add(yard);
+
+          // Castle Keep
+          const keep = new THREE.Mesh(new THREE.BoxGeometry(8, 9.5, 8), stoneMat);
+          keep.position.y = 4.75; keep.castShadow = true; keep.receiveShadow = true;
+          g.add(keep);
+
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(6.4, 4.4, 4), darkStone);
+          roof.position.y = 11.7; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+          g.add(roof);
+
+          // Outer Battlement Walls + Crenellations
+          const walls = [
+            { x: 0, z: -8, w: 16, d: 1.3 },
+            { x: 0, z: 8,  w: 16, d: 1.3 },
+            { x: -8, z: 0, w: 1.3, d: 16 },
+            { x: 8, z: 0,  w: 1.3, d: 16 }
+          ];
+          walls.forEach(ws => {
+            const wall = new THREE.Mesh(new THREE.BoxGeometry(ws.w, 4.2, ws.d), stoneMat);
+            wall.position.set(ws.x, 2.1, ws.z);
+            wall.castShadow = true; wall.receiveShadow = true;
+            g.add(wall);
+            // Merlons along top of wall
+            for (let m = -6; m <= 6; m += 3) {
+              const merlon = new THREE.Mesh(new THREE.BoxGeometry(ws.w > ws.d ? 1.2 : 1.3, 0.9, ws.d > ws.w ? 1.2 : 1.3), darkStone);
+              merlon.position.set(ws.x + (ws.w > ws.d ? m : 0), 4.65, ws.z + (ws.d > ws.w ? m : 0));
+              g.add(merlon);
+            }
+          });
+
+          // Corner Towers with Spire Roofs
+          [[-8, -8], [8, -8], [-8, 8], [8, 8]].forEach(([tx, tz]) => {
+            const tw = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 2.1, 7.6, 8), stoneMat);
+            tw.position.set(tx, 3.8, tz); tw.castShadow = true; g.add(tw);
+            const cap = new THREE.Mesh(new THREE.ConeGeometry(2.35, 2.8, 8), darkStone);
+            cap.position.set(tx, 9.0, tz); cap.castShadow = true; g.add(cap);
+          });
+
+          // Castle Gatehouse facing the Center Crossroads
+          const gateAngle = Math.atan2(-f.x, -f.z);
+          const gateGroup = new THREE.Group();
+          gateGroup.rotation.y = gateAngle;
+          const gateDoor = new THREE.Mesh(new THREE.BoxGeometry(3.6, 3.6, 0.6), woodMat);
+          gateDoor.position.set(0, 1.8, 8.65);
+          gateGroup.add(gateDoor);
+          const gateBannerMat = new THREE.MeshStandardMaterial({ color: f.color, emissive: f.color, emissiveIntensity: 0.28 });
+          const gateBanner = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.6, 0.14), gateBannerMat);
+          gateBanner.position.set(0, 4.1, 8.75);
+          gateGroup.add(gateBanner);
+          // Glowing Braziers flanking the gate
+          [-2.6, 2.6].forEach(bx => {
+            const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.28, 1.1, 6), darkStone);
+            bowl.position.set(bx, 0.55, 9.6);
+            const flame = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), brazierMat);
+            flame.position.set(bx, 1.35, 9.6);
+            gateGroup.add(bowl, flame);
+          });
+          g.add(gateGroup);
+
+          // Tall Faction Banner Flag
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 9.5, 6), darkStone);
+          pole.position.set(0, 16.2, 0);
+          const flagMat = new THREE.MeshStandardMaterial({ color: f.color, emissive: f.color, emissiveIntensity: 0.3 });
+          const flagPivot = new THREE.Group();
+          flagPivot.position.set(0, 19.3, 0);
+          const flag = new THREE.Mesh(new THREE.BoxGeometry(4.8, 2.5, 0.18), flagMat);
+          flag.position.set(2.4, 0, 0);
+          flagPivot.add(flag);
+          g.add(pole, flagPivot);
+
+          // Floating 3D Nameplate Sprite (Clickable via Raycaster!)
+          const nameCanvas = document.createElement('canvas');
+          nameCanvas.width = 256; nameCanvas.height = 72;
+          const nctx = nameCanvas.getContext('2d');
+          const nameTex = new THREE.CanvasTexture(nameCanvas);
+          const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTex, transparent: true }));
+          nameSprite.position.set(0, 23.8, 0);
+          nameSprite.scale.set(17, 4.7, 1);
+          nameSprite.userData = { castleId: f.id };
+          g.add(nameSprite);
+          castleSprites.push(nameSprite);
+
+          scene.add(g);
+          const cObj = {
+            id: f.id, x: f.x, z: f.z, ownerId: f.id,
+            hp: 1000, maxHp: 1000,
+            flagMat, flagPivot, gateBannerMat,
+            group: g, nameCanvas, nctx, nameTex
+          };
+          castles.push(cObj);
+          drawCastleLabel(cObj);
+        });
+        buildCastlePanelUI();
+      }
+
+      function drawCastleLabel(c) {
+        const ctx = c.nctx;
+        ctx.clearRect(0, 0, 256, 72);
+        const owner = FACTIONS[c.ownerId];
+        const isTarget = targetCastleId === c.id && c.ownerId !== myFactionId;
+        ctx.fillStyle = isTarget ? 'rgba(120, 53, 15, 0.92)' : 'rgba(15, 23, 42, 0.88)';
+        ctx.fillRect(6, 6, 244, 60);
+        ctx.strokeStyle = isTarget ? '#facc15' : owner.hex;
+        ctx.lineWidth = isTarget ? 6 : 4;
+        ctx.strokeRect(6, 6, 244, 60);
+        ctx.fillStyle = isTarget ? '#fef08a' : '#ffffff';
+        ctx.font = 'bold 20px sans-serif';
+        ctx.textAlign = 'center';
+        const prefix = c.ownerId === myFactionId ? '★ ' : (isTarget ? '🎯 ' : '');
+        ctx.fillText((prefix + owner.name).slice(0, 18), 128, 32);
+        // HP bar
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(24, 44, 208, 12);
+        const pct = Math.max(0, c.hp / c.maxHp);
+        ctx.fillStyle = pct < 0.35 ? '#ef4444' : owner.hex;
+        ctx.fillRect(24, 44, 208 * pct, 12);
+        c.nameTex.needsUpdate = true;
+      }
+
+      function selectTargetCastle(castleId) {
+        const c = castles[castleId];
+        if (!c || c.ownerId === myFactionId) return;
+        targetCastleId = castleId;
+        targetLabel.textContent = FACTIONS[c.ownerId].name.split(' ')[0];
+        setStance('ATTACK');
+        if (targetRing) {
+          targetRing.position.set(c.x, 0.14, c.z);
+          targetRing.visible = true;
+        }
+        castles.forEach(drawCastleLabel);
+        updateCastlePanelUI();
+        showBanner(`🎯 Приказ: все войска атакуют ${FACTIONS[c.ownerId].name}!`, 2.4);
+      }
+
+      function buildCastlePanelUI() {
+        if (!castleList) return;
+        castleList.innerHTML = '';
+        castleButtons = [];
+        castles.forEach(c => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.addEventListener('click', e => {
+            e.stopPropagation();
+            if (c.ownerId !== myFactionId) selectTargetCastle(c.id);
+          });
+          castleList.appendChild(btn);
+          castleButtons.push(btn);
+        });
+        updateCastlePanelUI();
+      }
+
+      function updateCastlePanelUI() {
+        castles.forEach((c, idx) => {
+          const btn = castleButtons[idx];
+          if (!btn) return;
+          const owner = FACTIONS[c.ownerId];
+          const isMine = c.ownerId === myFactionId;
+          const isTarget = targetCastleId === c.id && !isMine;
+          const hpPct = Math.max(0, Math.round((c.hp / c.maxHp) * 100));
+          btn.className = isMine
+            ? 'w-full text-left px-2 py-1 rounded-lg border border-sky-500/40 bg-sky-950/50 text-sky-200 text-[10px] sm:text-[11px] font-bold flex items-center justify-between gap-1 opacity-85'
+            : isTarget
+              ? 'w-full text-left px-2 py-1 rounded-lg border-2 border-amber-400 bg-amber-950/85 text-amber-200 text-[10px] sm:text-[11px] font-black flex items-center justify-between gap-1 target-pulse'
+              : 'w-full text-left px-2 py-1 rounded-lg border border-slate-700 bg-slate-900/85 hover:bg-red-950/70 hover:border-red-500 text-slate-200 text-[10px] sm:text-[11px] font-bold flex items-center justify-between gap-1 cursor-pointer transition';
+          btn.innerHTML = `<span class="truncate flex items-center gap-1"><span class="inline-block w-2 h-2 rounded-full shrink-0" style="background:${owner.hex}"></span>${isMine ? '★ ' : (isTarget ? '🎯 ' : '')}${owner.name.split(' ')[0]}</span><span class="text-[9px] text-slate-300 shrink-0">${hpPct}%</span>`;
+        });
+      }
+
+      function initInstancedArmies() {
+        instBody = new THREE.InstancedMesh(
+          new THREE.CylinderGeometry(0.24, 0.30, 1.05, 7),
+          new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 }),
+          totalSoldierSlots
+        );
+        instHead = new THREE.InstancedMesh(
+          new THREE.SphereGeometry(0.22, 7, 6),
+          new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.65 }),
+          totalSoldierSlots
+        );
+        instHelm = new THREE.InstancedMesh(
+          new THREE.SphereGeometry(0.24, 7, 5, 0, Math.PI * 2, 0, Math.PI * 0.58),
+          new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.78, roughness: 0.28 }),
+          totalSoldierSlots
+        );
+        instShield = new THREE.InstancedMesh(
+          new THREE.BoxGeometry(0.58, 0.90, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.72, roughness: 0.28 }),
+          totalSoldierSlots
+        );
+        instSword = new THREE.InstancedMesh(
+          new THREE.BoxGeometry(0.09, 1.0, 0.09),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9, roughness: 0.18 }),
+          totalSoldierSlots
+        );
+        instBow = new THREE.InstancedMesh(
+          new THREE.TorusGeometry(0.36, 0.045, 5, 9, Math.PI),
+          new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 }),
+          totalSoldierSlots
+        );
+
+        [instBody, instHead, instHelm, instShield, instSword, instBow].forEach(im => {
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        });
+        instBody.castShadow = true;
+        scene.add(instBody, instHead, instHelm, instShield, instSword, instBow);
+      }
+
+      function createKingMesh(colorHex) {
+        const g = new THREE.Group();
+        const armor = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.42, 0.50, 1.55, 10),
+          new THREE.MeshStandardMaterial({ color: colorHex, metalness: 0.52, roughness: 0.35 })
+        );
+        armor.position.y = 1.25; armor.castShadow = true;
+
+        // Shoulder Pauldrons
+        const pauldronMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.25 });
+        const pL = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), pauldronMat); pL.position.set(-0.5, 1.85, 0);
+        const pR = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), pauldronMat); pR.position.set(0.5, 1.85, 0);
+
+        // Royal Cape Pivot (sways smoothly when running!)
+        const capePivot = new THREE.Group();
+        capePivot.position.set(0, 1.9, 0.36);
+        const cape = new THREE.Mesh(
+          new THREE.BoxGeometry(0.88, 1.5, 0.10),
+          new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85 })
+        );
+        cape.position.set(0, -0.72, 0.08);
+        cape.rotation.x = 0.22;
+        cape.castShadow = true;
+        capePivot.add(cape);
+
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.32, 12, 12),
+          new THREE.MeshStandardMaterial({ color: 0xfdba74, roughness: 0.6 })
+        );
+        head.position.y = 2.35; head.castShadow = true;
+
+        const crown = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.36, 0.31, 0.32, 8),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.92, roughness: 0.18 })
+        );
+        crown.position.y = 2.72;
+
+        // Royal Greatsword with Crossguard
+        const swordGroup = new THREE.Group();
+        swordGroup.position.set(0.72, 1.65, -0.4);
+        swordGroup.rotation.x = -0.55;
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(0.11, 1.8, 0.11),
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.95, roughness: 0.15 })
+        );
+        blade.position.y = 0.7; blade.castShadow = true;
+        const guard = new THREE.Mesh(
+          new THREE.BoxGeometry(0.5, 0.1, 0.14),
+          pauldronMat
+        );
+        swordGroup.add(blade, guard);
+
+        g.add(armor, pL, pR, capePivot, head, crown, swordGroup);
+        g.userData = { swordGroup, capePivot };
+        scene.add(g);
+        return g;
+      }
+
+      function initKings() {
+        kings.forEach(k => { if (k.mesh) scene.remove(k.mesh); });
+        kings = [];
+        FACTIONS.forEach((f, idx) => {
+          const soldiers = [];
+          for (let i = 0; i < SOLDIERS_PER_KING; i++) {
+            const type = i < SWORD_COUNT ? 'SWORD' : (i < SWORD_COUNT + ARCHER_COUNT ? 'ARCHER' : 'SHIELD');
+            const row = Math.floor(i / 10);
+            const col = (i % 10) - 4.5;
+            soldiers.push({
+              type,
+              alive: true,
+              hp: type === 'SHIELD' ? 105 : (type === 'SWORD' ? 58 : 38),
+              maxHp: type === 'SHIELD' ? 105 : (type === 'SWORD' ? 58 : 38),
+              x: f.x + col * 1.35,
+              z: f.z + (f.z > 0 ? -12 : 12) + row * 1.35,
+              ox: col * 1.35,
+              oz: 3.6 + row * 1.35
+            });
+          }
+          kings.push({
+            id: f.id,
+            name: idx === 0 ? (playerName || 'Король') : f.name,
+            color: f.color,
+            hex: f.hex,
+            x: f.x,
+            z: f.z + (f.z > 0 ? -12 : 12),
+            yaw: f.z > 0 ? 0 : Math.PI,
+            hp: 300,
+            maxHp: 300,
+            stance: 'FOLLOW',
+            isHuman: idx === myFactionId,
+            mesh: createKingMesh(f.color),
+            moving: false,
+            soldiers
+          });
+        });
+      }
+
+      function showBanner(txt, dur) {
+        bannerText.textContent = txt;
+        bannerBox.classList.remove('hidden');
+        bannerTimer = dur;
+      }
+
+      function setStance(st) {
+        myStance = st;
+        const k = kings[myFactionId];
+        if (k) k.stance = st;
+        const label = st === 'ATTACK' ? 'В атаку!' : (st === 'SHIELD' ? 'Стена щитов!' : 'За мной!');
+        stanceText.textContent = label;
+        playSound('horn');
+        showBanner(`📯 Приказ армии: ${label}`, 1.8);
+        const bf = document.getElementById('btnCmdFollow');
+        const ba = document.getElementById('btnCmdAttack');
+        const bs = document.getElementById('btnCmdShield');
+        if (bf && ba && bs) {
+          bf.className = st === 'FOLLOW' ? 'px-3 py-1.5 text-xs rounded-lg font-bold bg-sky-600 text-white transition' : 'px-3 py-1.5 text-xs rounded-lg font-bold bg-slate-800 text-slate-200 hover:bg-sky-700 transition';
+          ba.className = st === 'ATTACK' ? 'px-3 py-1.5 text-xs rounded-lg font-bold bg-red-600 text-white transition' : 'px-3 py-1.5 text-xs rounded-lg font-bold bg-slate-800 text-slate-200 hover:bg-red-700 transition';
+          bs.className = st === 'SHIELD' ? 'px-3 py-1.5 text-xs rounded-lg font-bold bg-emerald-600 text-white transition' : 'px-3 py-1.5 text-xs rounded-lg font-bold bg-slate-800 text-slate-200 hover:bg-emerald-700 transition';
+        }
+        const tf = document.getElementById('tFollow');
+        const ta = document.getElementById('tAttack');
+        const ts = document.getElementById('tShield');
+        if (tf && ta && ts) {
+          tf.className = st === 'FOLLOW' ? 'px-2.5 py-1.5 bg-sky-600 border-2 border-sky-300 rounded-xl text-[11px] font-bold text-white shadow active:scale-95' : 'px-2.5 py-1.5 bg-slate-800/90 border border-slate-500 rounded-xl text-[11px] font-bold text-white shadow active:scale-95';
+          ts.className = st === 'SHIELD' ? 'px-2.5 py-1.5 bg-emerald-600 border-2 border-emerald-300 rounded-xl text-[11px] font-bold text-white shadow active:scale-95' : 'px-2.5 py-1.5 bg-slate-800/90 border border-slate-500 rounded-xl text-[11px] font-bold text-white shadow active:scale-95';
+          ta.className = st === 'ATTACK' ? 'px-3.5 py-2.5 bg-red-600 border-2 border-red-300 rounded-xl text-xs font-extrabold text-white shadow active:scale-95' : 'px-3.5 py-2.5 bg-slate-800/90 border border-slate-500 rounded-xl text-xs font-extrabold text-white shadow active:scale-95';
+        }
+      }
+
+      function spawnSpark(x, y, z, col) {
+        if (sparks.length > 60) return;
+        const m = new THREE.Mesh(sharedSparkGeo, getSparkMat(col));
+        m.position.set(x, y, z);
+        scene.add(m);
+        sparks.push({
+          mesh: m,
+          vx: (Math.random() - 0.5) * 7,
+          vy: 2.2 + Math.random() * 4.5,
+          vz: (Math.random() - 0.5) * 7,
+          life: 0.32
+        });
+      }
+
+            function spawnFallenSoldier(x, z, yaw, colorHex) {
+        if (corpses.length > 55) {
+          const old = corpses.shift();
+          scene.remove(old.mesh);
+        }
+        const m = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.28, 1.15, 6),
+          new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.9, transparent: true, opacity: 0.92 })
+        );
+        m.position.set(x, 0.24, z);
+        m.rotation.z = Math.PI / 2;
+        m.rotation.y = yaw;
+        scene.add(m);
+        corpses.push({ mesh: m, life: 12.0 });
+      }
+
+      function kingSlash() {
+        if (!playing || slashCd > 0) return;
+        slashCd = 0.42; slashAnim = 1.0;
+        playSound('sword');
+        const me = kings[myFactionId];
+        if (!me) return;
+        let hitAny = false;
+        castles.forEach(c => {
+          if (c.ownerId !== myFactionId && Math.hypot(me.x - c.x, me.z - c.z) < 12.5) {
+            hitAny = true;
+            if (mode !== 'CLIENT') {
+              c.hp -= 60;
+              if (c.hp <= 0) captureCastle(c, myFactionId);
+            }
+            spawnSpark(c.x + (me.x - c.x) * 0.45, 2.2, c.z + (me.z - c.z) * 0.45, 0xfacc15);
+          }
+        });
+        kings.forEach(other => {
+          if (other.id === myFactionId) return;
+          other.soldiers.forEach(s => {
+            if (s.alive && Math.hypot(me.x - s.x, me.z - s.z) < 5.2) {
+              s.hp -= 75;
+              hitAny = true;
+              spawnSpark(s.x, 1.3, s.z, 0xfef08a);
+              if (s.hp <= 0) {
+                s.alive = false;
+                myKills++;
+                spawnFallenSoldier(s.x, s.z, me.yaw, other.color);
+              }
+            }
+          });
+        });
+        if (hitAny) playSound('hit');
+      }
+
+      function captureCastle(c, newOwnerId) {
+        c.ownerId = newOwnerId;
+        c.hp = c.maxHp;
+        setCastleFlagColor(c, newOwnerId);
+        playSound('capture');
+        const owned = castles.filter(x => x.ownerId === myFactionId).length;
+        castlesOwnedEl.textContent = String(owned);
+        if (targetCastleId === c.id && newOwnerId === myFactionId) {
+          targetCastleId = null;
+          if (targetRing) targetRing.visible = false;
+          targetLabel.textContent = 'Авто';
+        }
+        for (let i = 0; i < 10; i++) {
+          spawnSpark(c.x + (Math.random() - 0.5) * 6, 6 + Math.random() * 6, c.z + (Math.random() - 0.5) * 6, FACTIONS[newOwnerId].color);
+        }
+        castles.forEach(drawCastleLabel);
+        updateCastlePanelUI();
+        showBanner(`🏰 ${FACTIONS[newOwnerId].name} захватило замок! (${owned}/6)`, 3.2);
+        if (owned === 6 && !victoryShown) {
+          victoryShown = true;
+          victoryStats.textContent = `Побеждено врагов: ${myKills}`;
+          victoryModal.classList.remove('hidden');
+        }
+      }
+
+      function spawnArrow(sx, sz, tx, tz, ownerId) {
+        if (arrows.length > 90) return;
+        const m = new THREE.Mesh(sharedArrowGeo, sharedArrowMat);
+        m.position.set(sx, 2.0, sz);
+        const dx = tx - sx, dz = tz - sz;
+        const dist = Math.max(1, Math.hypot(dx, dz));
+        const spd = 34;
+        const flightTime = dist / spd;
+        const vy = Math.min(11, Math.max(3.5, 4.5 * flightTime));
+        scene.add(m);
+        arrows.push({ mesh: m, vx: (dx / dist) * spd, vy, vz: (dz / dist) * spd, ownerId, life: 1.8 });
+      }
+
+      function startMatch() {
+        playing = true;
+        victoryShown = false;
+        myKills = 0;
+        killsHud.textContent = '💀 0';
+        lobbyModal.classList.add('hidden');
+        victoryModal.classList.add('hidden');
+        hudBottomLeft.classList.remove('hidden');
+        minimap.classList.remove('hidden');
+        castlePanel.classList.remove('hidden');
+        targetCastleId = null;
+        targetLabel.textContent = 'Авто';
+        if (targetRing) targetRing.visible = false;
+        try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) {}
+
+        // Clean leftover arrows & sparks
+        arrows.forEach(a => scene.remove(a.mesh)); arrows = [];
+        sparks.forEach(sp => scene.remove(sp.mesh)); sparks = [];
+        corpses.forEach(cp => scene.remove(cp.mesh)); corpses = [];
+
+        initKings();
+        castles.forEach((c, i) => {
+          c.ownerId = i; c.hp = c.maxHp;
+          setCastleFlagColor(c, i);
+          drawCastleLabel(c);
+        });
+        updateCastlePanelUI();
+
+        const me = kings[myFactionId];
+        if (me) {
+          me.name = playerName || 'Король';
+          me.isHuman = true;
+          kingNameHud.textContent = me.name;
+          camYaw = me.yaw;
+          camOffsetYaw = 0;
+        }
+        setStance('FOLLOW');
+        syncMobileUI();
+        showBanner('👑 Ведите 110 воинов в бой и захватывайте чужие замки!', 3.2);
+      }
+
+      function drawMinimap() {
+        const w = minimap.width, h = minimap.height, half = w / 2;
+        mctx.clearRect(0, 0, w, h);
+        mctx.fillStyle = 'rgba(18, 36, 18, 0.92)';
+        mctx.fillRect(0, 0, w, h);
+
+        const scale = w / 280;
+
+        // Draw roads & central plaza
+        mctx.strokeStyle = 'rgba(148, 120, 82, 0.65)';
+        mctx.lineWidth = 3;
+        FACTIONS.forEach(f => {
+          mctx.beginPath();
+          mctx.moveTo(half, half);
+          mctx.lineTo(half + f.x * scale, half + f.z * scale);
+          mctx.stroke();
+        });
+        mctx.fillStyle = 'rgba(120, 113, 108, 0.85)';
+        mctx.beginPath(); mctx.arc(half, half, 7, 0, Math.PI * 2); mctx.fill();
+
+        // Castles
+        castles.forEach(c => {
+          const mx = half + c.x * scale, my = half + c.z * scale;
+          mctx.fillStyle = FACTIONS[c.ownerId].hex;
+          mctx.fillRect(mx - 5.5, my - 5.5, 11, 11);
+          const isTarget = targetCastleId === c.id && c.ownerId !== myFactionId;
+          mctx.strokeStyle = isTarget ? '#facc15' : '#ffffff';
+          mctx.lineWidth = isTarget ? 2.5 : 1;
+          mctx.strokeRect(mx - 5.5, my - 5.5, 11, 11);
+        });
+
+        // Kings (local king drawn as directional triangle)
+        kings.forEach(k => {
+          const mx = half + k.x * scale, my = half + k.z * scale;
+          if (k.id === myFactionId) {
+            mctx.save();
+            mctx.translate(mx, my);
+            mctx.rotate(-k.yaw);
+            mctx.fillStyle = '#fde047';
+            mctx.beginPath();
+            mctx.moveTo(0, -6); mctx.lineTo(-4, 4); mctx.lineTo(4, 4);
+            mctx.closePath(); mctx.fill();
+            mctx.restore();
+          } else {
+            mctx.fillStyle = FACTIONS[k.id].hex;
+            mctx.beginPath(); mctx.arc(mx, my, 3, 0, Math.PI * 2); mctx.fill();
+          }
+        });
+      }
+
+      function shortestAngleDiff(a, b) {
+        let diff = b - a;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        return diff;
+      }
+
+      function tryClickCastle3D(clientX, clientY) {
+        if (!playing || !camera || castleSprites.length === 0) return false;
+        const rect = canvas.getBoundingClientRect();
+        pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNDC, camera);
+        const hits = raycaster.intersectObjects(castleSprites, false);
+        if (hits.length > 0) {
+          const cid = hits[0].object.userData.castleId;
+          if (typeof cid === 'number' && castles[cid] && castles[cid].ownerId !== myFactionId) {
+            selectTargetCastle(cid);
+            return true;
+          }
+        }
+        return false;
+      }
+
+      function update(dt) {
+        const tNow = performance.now() * 0.001;
+
+        // Drift clouds gently
+        clouds.forEach(cg => {
+          cg.position.x += cg.userData.speed * dt;
+          if (cg.position.x > 180) cg.position.x = -180;
+        });
+
+        if (bannerTimer > 0) { bannerTimer -= dt; if (bannerTimer <= 0) bannerBox.classList.add('hidden'); }
+        if (slashCd > 0) slashCd -= dt;
+        if (slashAnim > 0) slashAnim = Math.max(0, slashAnim - dt * 4.2);
+        if (camManualTimer > 0) camManualTimer -= dt;
+
+        if (!playing) {
+          const t = tNow * 0.14;
+          camera.position.set(Math.sin(t) * 112, 46, Math.cos(t) * 112);
+          camera.lookAt(0, 5, 0);
+          castles.forEach(c => {
+            if (c.flagPivot) c.flagPivot.rotation.y = Math.sin(tNow * 2.6 + c.id) * 0.25;
+          });
+          return;
+        }
+
+        const me = kings[myFactionId];
+        if (!me) return;
+
+        // Local King Movement relative to current camera yaw (NO spin bug on A/D!)
+        let mx = touchDir.x, mz = -touchDir.y;
+        if (keys['KeyW'] || keys['ArrowUp']) mz += 1;
+        if (keys['KeyS'] || keys['ArrowDown']) mz -= 1;
+        if (keys['KeyA'] || keys['ArrowLeft']) mx -= 1;
+        if (keys['KeyD'] || keys['ArrowRight']) mx += 1;
+
+        const moveLen = Math.hypot(mx, mz);
+        me.moving = moveLen > 0.08;
+        if (me.moving) {
+          mx /= moveLen; mz /= moveLen;
+          const moveYaw = camYaw;
+          const fx = -Math.sin(moveYaw), fz = -Math.cos(moveYaw);
+          const rx = Math.cos(moveYaw), rz = -Math.sin(moveYaw);
+          const mvx = fx * mz + rx * mx;
+          const mvz = fz * mz + rz * mx;
+          const mNorm = Math.hypot(mvx, mvz) || 1;
+          const spd = 14.5;
+          me.x = Math.max(-136, Math.min(136, me.x + (mvx / mNorm) * spd * dt));
+          me.z = Math.max(-136, Math.min(136, me.z + (mvz / mNorm) * spd * dt));
+          const targetYaw = Math.atan2(-(mvx / mNorm), -(mvz / mNorm));
+          me.yaw += shortestAngleDiff(me.yaw, targetYaw) * Math.min(1, dt * 11);
+          // Smoothly align camera behind King's back when running forward without dragging
+          if (camManualTimer <= 0 && mz > 0.25) {
+            camOffsetYaw *= Math.max(0, 1 - dt * 2.8);
+            camYaw += shortestAngleDiff(camYaw, me.yaw) * Math.min(1, dt * 3.8);
+          }
+        }
+
+        // Solid Castle Keep Collision Physics & Courtyard Healing for King
+        castles.forEach(c => {
+          const dx = me.x - c.x, dz = me.z - c.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 5.8 && d > 0.01) {
+            me.x = c.x + (dx / d) * 5.8;
+            me.z = c.z + (dz / d) * 5.8;
+          }
+          if (c.ownerId === myFactionId && d < 14.5 && me.hp < me.maxHp) {
+            me.hp = Math.min(me.maxHp, me.hp + 12 * dt);
+          }
+        });
+
+        // Update AI Kings (Offline or Host)
+        if (mode !== 'CLIENT') {
+          kings.forEach(k => {
+            if (k.isHuman) return;
+            let enemyCastle = null, bestD = 999;
+            castles.forEach(c => {
+              if (c.ownerId !== k.id) {
+                const d = Math.hypot(c.x - k.x, c.z - k.z);
+                if (d < bestD) { bestD = d; enemyCastle = c; }
+              }
+            });
+            if (enemyCastle) {
+              const dx = enemyCastle.x - k.x, dz = enemyCastle.z - k.z;
+              const d = Math.max(0.01, Math.hypot(dx, dz));
+              if (d > 14.5) {
+                k.x += (dx / d) * 6.8 * dt;
+                k.z += (dz / d) * 6.8 * dt;
+                k.yaw = Math.atan2(-dx, -dz);
+                k.moving = true;
+                k.stance = 'FOLLOW';
+              } else {
+                k.moving = false;
+                k.stance = 'ATTACK';
+                enemyCastle.hp -= 12 * dt;
+                if (enemyCastle.hp <= 0) captureCastle(enemyCastle, k.id);
+              }
+            }
+          });
+        }
+
+        // Slow Castle Reinforcements (keeps massive 110-unit armies lively!)
+        reinforceTimer -= dt;
+        if (reinforceTimer <= 0) {
+          reinforceTimer = 9.0;
+          kings.forEach(k => {
+            const ownC = castles.find(c => c.ownerId === k.id);
+            if (!ownC) return;
+            const deadS = k.soldiers.find(s => !s.alive);
+            if (deadS) {
+              deadS.alive = true; deadS.hp = deadS.maxHp;
+              deadS.x = ownC.x + (Math.random() - 0.5) * 6;
+              deadS.z = ownC.z + (Math.random() - 0.5) * 6;
+            }
+          });
+        }
+
+        // Update ALL 660 Instanced Soldiers + Archery Volleys
+        arrowTimer -= dt;
+        const doShoot = arrowTimer <= 0;
+        if (doShoot) arrowTimer = 1.45;
+
+        let slot = 0;
+        let mySw = 0, myAr = 0, mySh = 0;
+        kings.forEach(k => {
+          const sinY = Math.sin(k.yaw), cosY = Math.cos(k.yaw);
+          let nearestEnemyCastle = null, bestCD = 999;
+          if (k.id === myFactionId && targetCastleId !== null && castles[targetCastleId] && castles[targetCastleId].ownerId !== myFactionId) {
+            nearestEnemyCastle = castles[targetCastleId];
+            bestCD = Math.hypot(k.x - nearestEnemyCastle.x, k.z - nearestEnemyCastle.z);
+          } else {
+            castles.forEach(c => {
+              if (c.ownerId !== k.id) {
+                const d = Math.hypot(k.x - c.x, k.z - c.z);
+                if (d < bestCD) { bestCD = d; nearestEnemyCastle = c; }
+              }
+            });
+          }
+
+          k.soldiers.forEach((s, idx) => {
+            if (!s.alive) {
+              dummy.position.set(0, -60, 0); dummy.scale.set(0.01, 0.01, 0.01); dummy.updateMatrix();
+              instBody.setMatrixAt(slot, dummy.matrix);
+              instHead.setMatrixAt(slot, dummy.matrix);
+              instHelm.setMatrixAt(slot, dummy.matrix);
+              instShield.setMatrixAt(slot, dummy.matrix);
+              instSword.setMatrixAt(slot, dummy.matrix);
+              instBow.setMatrixAt(slot, dummy.matrix);
+              slot++; return;
+            }
+            if (k.id === myFactionId) {
+              if (s.type === 'SWORD') mySw++;
+              else if (s.type === 'ARCHER') myAr++;
+              else mySh++;
+            }
+
+            let tx, tz;
+            if (k.stance === 'ATTACK' && nearestEnemyCastle) {
+              tx = nearestEnemyCastle.x + ((idx % 10) - 4.5) * 1.38;
+              tz = nearestEnemyCastle.z + (Math.floor(idx / 10) - 4.5) * 1.38;
+              const dToC = Math.hypot(s.x - nearestEnemyCastle.x, s.z - nearestEnemyCastle.z);
+              if (dToC < 12.8 && mode !== 'CLIENT') {
+                nearestEnemyCastle.hp -= (s.type === 'SWORD' ? 2.1 : 0.85) * dt;
+                if (nearestEnemyCastle.hp <= 0) captureCastle(nearestEnemyCastle, k.id);
+              }
+            } else if (k.stance === 'SHIELD' && s.type === 'SHIELD') {
+              const ang = (idx / SHIELD_COUNT) * Math.PI * 2;
+              tx = k.x + Math.cos(ang) * 4.0;
+              tz = k.z + Math.sin(ang) * 4.0;
+            } else {
+              tx = k.x + cosY * s.ox + sinY * s.oz;
+              tz = k.z - sinY * s.ox + cosY * s.oz;
+            }
+
+            const dx = tx - s.x, dz = tz - s.z;
+            const d = Math.hypot(dx, dz);
+            let sYaw = k.yaw;
+            if (d > 0.35) {
+              const spd = k.stance === 'ATTACK' ? 11.8 : 10.6;
+              s.x += (dx / d) * Math.min(d, spd * dt);
+              s.z += (dz / d) * Math.min(d, spd * dt);
+              sYaw = Math.atan2(-dx, -dz);
+            }
+
+            // Archers fire arrows periodically
+            if (doShoot && s.type === 'ARCHER' && nearestEnemyCastle && bestCD < 48 && idx % 6 === 0) {
+              spawnArrow(s.x, s.z, nearestEnemyCastle.x, nearestEnemyCastle.z, k.id);
+            }
+
+            const bob = d > 0.45 ? Math.abs(Math.sin(tNow * 12 + idx * 0.7)) * 0.18 : 0;
+            const sSin = Math.sin(sYaw), sCos = Math.cos(sYaw);
+
+            // Body
+            dummy.position.set(s.x, 0.72 + bob, s.z);
+            dummy.rotation.set(0, sYaw, 0);
+            dummy.scale.set(1, 1, 1);
+            dummy.updateMatrix();
+            instBody.setMatrixAt(slot, dummy.matrix);
+            tmpColor.setHex(k.color);
+            instBody.setColorAt(slot, tmpColor);
+
+            // Head (bobs with body!)
+            dummy.position.set(s.x, 1.48 + bob, s.z);
+            dummy.updateMatrix();
+            instHead.setMatrixAt(slot, dummy.matrix);
+
+            // Steel Helmet for Swordsmen & Shield Guards
+            if (s.type !== 'ARCHER') {
+              dummy.position.set(s.x, 1.54 + bob, s.z);
+              dummy.scale.set(1, 1, 1);
+            } else {
+              dummy.position.set(0, -60, 0); dummy.scale.set(0.01, 0.01, 0.01);
+            }
+            dummy.updateMatrix();
+            instHelm.setMatrixAt(slot, dummy.matrix);
+
+            // Shield
+            if (s.type === 'SHIELD') {
+              dummy.position.set(s.x - sSin * 0.44, 0.85 + bob, s.z - sCos * 0.44);
+              dummy.scale.set(1, 1, 1);
+            } else {
+              dummy.position.set(0, -60, 0); dummy.scale.set(0.01, 0.01, 0.01);
+            }
+            dummy.updateMatrix();
+            instShield.setMatrixAt(slot, dummy.matrix);
+
+            // Sword
+            if (s.type === 'SWORD') {
+              dummy.position.set(s.x + sCos * 0.36, 1.18 + bob, s.z - sSin * 0.36);
+              dummy.rotation.set(0.25, sYaw, -0.2);
+              dummy.scale.set(1, 1, 1);
+            } else {
+              dummy.position.set(0, -60, 0); dummy.scale.set(0.01, 0.01, 0.01);
+            }
+            dummy.updateMatrix();
+            instSword.setMatrixAt(slot, dummy.matrix);
+
+            // Bow for Archers
+            if (s.type === 'ARCHER') {
+              dummy.position.set(s.x - sSin * 0.32, 1.05 + bob, s.z - sCos * 0.32);
+              dummy.rotation.set(0, sYaw + Math.PI / 2, Math.PI / 2);
+              dummy.scale.set(1, 1, 1);
+            } else {
+              dummy.position.set(0, -60, 0); dummy.scale.set(0.01, 0.01, 0.01);
+            }
+            dummy.updateMatrix();
+            instBow.setMatrixAt(slot, dummy.matrix);
+
+            slot++;
+          });
+        });
+
+        instBody.instanceMatrix.needsUpdate = true;
+        if (instBody.instanceColor) instBody.instanceColor.needsUpdate = true;
+        instHead.instanceMatrix.needsUpdate = true;
+        instHelm.instanceMatrix.needsUpdate = true;
+        instShield.instanceMatrix.needsUpdate = true;
+        instSword.instanceMatrix.needsUpdate = true;
+        instBow.instanceMatrix.needsUpdate = true;
+
+        // Real Soldier-vs-Soldier Melee Battles (multiple clashes per tick, visible deaths!)
+        combatTimer -= dt;
+        if (combatTimer <= 0 && mode !== 'CLIENT') {
+          combatTimer = 0.22;
+          for (let a = 0; a < kings.length; a++) {
+            const kA = kings[a];
+            for (let b = a + 1; b < kings.length; b++) {
+              const kB = kings[b];
+              let clashes = 0;
+              for (let i = 0; i < kA.soldiers.length && clashes < 6; i += 2) {
+                const sA = kA.soldiers[i];
+                if (!sA.alive) continue;
+                for (let j = 0; j < kB.soldiers.length; j += 2) {
+                  const sB = kB.soldiers[j];
+                  if (!sB.alive) continue;
+                  if (Math.abs(sA.x - sB.x) < 4.8 && Math.abs(sA.z - sB.z) < 4.8) {
+                    const dmgB = sA.type === 'SWORD' ? 32 : (sA.type === 'SHIELD' ? 18 : 14);
+                    const dmgA = sB.type === 'SWORD' ? 32 : (sB.type === 'SHIELD' ? 18 : 14);
+                    sA.hp -= dmgA;
+                    sB.hp -= dmgB;
+                    spawnSpark((sA.x + sB.x) / 2, 1.1, (sA.z + sB.z) / 2, 0xf87171);
+                    if (sA.hp <= 0) {
+                      sA.alive = false;
+                      spawnFallenSoldier(sA.x, sA.z, kA.yaw, kA.color);
+                      if (kB.id === myFactionId) myKills++;
+                    }
+                    if (sB.hp <= 0) {
+                      sB.alive = false;
+                      spawnFallenSoldier(sB.x, sB.z, kB.yaw, kB.color);
+                      if (kA.id === myFactionId) myKills++;
+                    }
+                    clashes++;
+                    break;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        // Enemy Castle Defenders shoot back at besieging soldiers so sieges have real casualties!
+        castleDefTimer -= dt;
+        if (castleDefTimer <= 0 && mode !== 'CLIENT') {
+          castleDefTimer = 0.7;
+          castles.forEach(c => {
+            kings.forEach(k => {
+              if (k.id === c.ownerId) return;
+              const attacker = k.soldiers.find(s => s.alive && Math.hypot(s.x - c.x, s.z - c.z) < 18);
+              if (attacker) {
+                spawnArrow(c.x, c.z, attacker.x, attacker.z, c.ownerId);
+                attacker.hp -= attacker.type === 'SHIELD' ? 20 : 38;
+                spawnSpark(attacker.x, 1.2, attacker.z, 0xef4444);
+                if (attacker.hp <= 0) {
+                  attacker.alive = false;
+                  spawnFallenSoldier(attacker.x, attacker.z, k.yaw, k.color);
+                }
+              }
+            });
+          });
+        }
+
+        cntSwordEl.textContent = String(mySw);
+        cntArchEl.textContent = String(myAr);
+        cntShieldEl.textContent = String(mySh);
+        castlesOwnedEl.textContent = String(castles.filter(c => c.ownerId === myFactionId).length);
+        killsHud.textContent = `💀 ${myKills}`;
+
+        // Flying Arrows with realistic parabolic pitch & castle impact damage
+        arrows = arrows.filter(a => {
+          a.life -= dt;
+          a.vy -= 9.2 * dt;
+          const nx = a.mesh.position.x + a.vx * dt;
+          const ny = a.mesh.position.y + a.vy * dt;
+          const nz = a.mesh.position.z + a.vz * dt;
+          tmpVec.set(nx, ny, nz);
+          a.mesh.lookAt(tmpVec);
+          a.mesh.position.set(nx, ny, nz);
+          if (ny <= 0.15 || a.life <= 0) {
+            if (mode !== 'CLIENT') {
+              castles.forEach(c => {
+                if (c.ownerId !== a.ownerId && Math.hypot(nx - c.x, nz - c.z) < 10) {
+                  c.hp -= 4.5;
+                  spawnSpark(nx, 2.0, nz, 0xfde047);
+                  if (c.hp <= 0) captureCastle(c, a.ownerId);
+                }
+              });
+              kings.forEach(k => {
+                if (k.id === a.ownerId) return;
+                const victim = k.soldiers.find(s => s.alive && Math.hypot(s.x - nx, s.z - nz) < 2.8);
+                if (victim) {
+                  victim.hp -= victim.type === 'SHIELD' ? 18 : 34;
+                  spawnSpark(victim.x, 1.1, victim.z, 0xf87171);
+                  if (victim.hp <= 0) {
+                    victim.alive = false;
+                    spawnFallenSoldier(victim.x, victim.z, k.yaw, k.color);
+                    if (a.ownerId === myFactionId) myKills++;
+                  }
+                }
+              });
+            }
+            scene.remove(a.mesh);
+            return false;
+          }
+          return true;
+        });
+
+        // Update King Meshes & Cape/Sword Animations
+        kings.forEach(k => {
+          k.mesh.position.set(k.x, k.moving ? Math.abs(Math.sin(tNow * 11)) * 0.12 : 0, k.z);
+          k.mesh.rotation.y = k.yaw;
+          const cape = k.mesh.userData.capePivot;
+          if (cape) cape.rotation.x = k.moving ? 0.35 + Math.sin(tNow * 10) * 0.14 : 0.08 + Math.sin(tNow * 2.5) * 0.04;
+          const sw = k.mesh.userData.swordGroup;
+          if (sw && k.id === myFactionId) sw.rotation.x = -0.55 - slashAnim * 1.45;
+        });
+
+        // Player Ground Aura follows King
+        if (kingAuraRing) {
+          kingAuraRing.position.set(me.x, 0.09, me.z);
+          const ap = 1.0 + Math.sin(tNow * 4) * 0.06;
+          kingAuraRing.scale.set(ap, ap, 1);
+        }
+
+        // Fade out fallen soldier corpses over time
+        corpses = corpses.filter(cp => {
+          cp.life -= dt;
+          if (cp.life < 2.0) cp.mesh.material.opacity = Math.max(0, cp.life / 2.0);
+          if (cp.life <= 0) { scene.remove(cp.mesh); return false; }
+          return true;
+        });
+
+        // Sparks physics
+        sparks = sparks.filter(sp => {
+          sp.life -= dt;
+          sp.vy -= 14 * dt;
+          sp.mesh.position.x += sp.vx * dt;
+          sp.mesh.position.y += sp.vy * dt;
+          sp.mesh.position.z += sp.vz * dt;
+          if (sp.life <= 0) { scene.remove(sp.mesh); return false; }
+          return true;
+        });
+
+        // Banner Wave & Target Ring Pulse
+        castles.forEach(c => {
+          if (c.flagPivot) c.flagPivot.rotation.y = Math.sin(tNow * 2.8 + c.id) * 0.28;
+        });
+        if (targetRing && targetRing.visible) {
+          const sPulse = 1.0 + Math.sin(tNow * 4.8) * 0.08;
+          targetRing.scale.set(sPulse, sPulse, 1);
+        }
+
+        // Refresh Castle Labels & UI cleanly on steady timer (0.25s)
+        uiRefreshTimer -= dt;
+        if (uiRefreshTimer <= 0) {
+          uiRefreshTimer = 0.25;
+          castles.forEach(drawCastleLabel);
+          updateCastlePanelUI();
+        }
+
+        // Smooth Chase Camera Directly Behind the King!
+        const followYaw = camYaw + camOffsetYaw;
+        const camDist = 7.6;
+        const desiredPos = tmpVec.set(
+          me.x + Math.sin(followYaw) * Math.cos(camPitch) * camDist,
+          2.0 + Math.sin(camPitch) * camDist,
+          me.z + Math.cos(followYaw) * Math.cos(camPitch) * camDist
+        );
+        camera.position.lerp(desiredPos, Math.min(1, dt * 10));
+        camera.lookAt(me.x - Math.sin(me.yaw) * 4.8, 1.9, me.z - Math.cos(me.yaw) * 4.8);
+
+        sunLight.position.set(me.x + 40, 85, me.z + 28);
+        sunLight.target.position.set(me.x, 0, me.z);
+
+        kingHpText.textContent = `${Math.max(0, Math.round(me.hp))} / ${me.maxHp}`;
+        kingHpBar.style.width = Math.max(0, (me.hp / me.maxHp) * 100) + '%';
+        drawMinimap();
+
+        // Network Sync
+        if (mode === 'HOST') {
+          netSendTimer -= dt;
+          if (netSendTimer <= 0) {
+            netSendTimer = 0.08;
+            broadcastHost({
+              type: 'sync',
+              kings: kings.map(k => ({ x: k.x, z: k.z, yaw: k.yaw, hp: k.hp, stance: k.stance })),
+              castles: castles.map(c => ({ o: c.ownerId, hp: c.hp }))
+            });
+          }
+        } else if (mode === 'CLIENT' && clientConn && clientConn.open) {
+          netSendTimer -= dt;
+          if (netSendTimer <= 0) {
+            netSendTimer = 0.06;
+            try { clientConn.send({ type: 'state', x: me.x, z: me.z, yaw: me.yaw, stance: myStance }); } catch (e) {}
+          }
+        }
+      }
+
+      function animate(ts) {
+        if (!lastTime) lastTime = ts;
+        const dt = Math.min(0.05, (ts - lastTime) / 1000);
+        lastTime = ts;
+        update(dt);
+        renderer.render(scene, camera);
+        animId = requestAnimationFrame(animate);
+      }
+
+      function onResize() {
+        checkOrientation();
+        const rect = container.getBoundingClientRect();
+        if (camera && renderer) {
+          camera.aspect = Math.max(320, rect.width) / Math.max(300, rect.height);
+          camera.updateProjectionMatrix();
+          renderer.setSize(Math.max(320, rect.width), Math.max(300, rect.height));
+        }
+      }
+
+      // Controls
+      window.addEventListener('keydown', e => {
+        if (document.activeElement === joinInput || document.activeElement === playerNameInput) return;
+        keys[e.code] = true;
+        if (!playing) return;
+        if (e.code === 'Digit1') setStance('FOLLOW');
+        if (e.code === 'Digit2') setStance('ATTACK');
+        if (e.code === 'Digit3') setStance('SHIELD');
+        if (e.code === 'Space') kingSlash();
+      });
+      window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+      canvas.addEventListener('mousemove', e => {
+        if (!playing) return;
+        if (lastMouseX !== null && e.buttons === 2) {
+          const sens = 0.005 * sensMult;
+          camYaw -= (e.clientX - lastMouseX) * sens;
+          camPitch = Math.max(0.12, Math.min(0.85, camPitch + (e.clientY - lastMouseY) * sens));
+          camManualTimer = 1.6;
+        }
+        lastMouseX = e.clientX; lastMouseY = e.clientY;
+      });
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+      canvas.addEventListener('mouseleave', () => { lastMouseX = null; lastMouseY = null; });
+      canvas.addEventListener('mousedown', e => {
+        initAudio();
+        lastMouseX = e.clientX; lastMouseY = e.clientY;
+        mouseDownPos = { x: e.clientX, y: e.clientY };
+        if (playing && e.button === 0) {
+          // First check if user clicked a 3D castle nameplate!
+          if (!tryClickCastle3D(e.clientX, e.clientY)) kingSlash();
+        }
+      });
+
+      let aimTouchId = null;
+      canvas.addEventListener('touchstart', e => {
+        initAudio();
+        for (let t of e.changedTouches) {
+          if (aimTouchId === null) {
+            aimTouchId = t.identifier;
+            lastTouchX = t.clientX; lastTouchY = t.clientY;
+            touchStartPos = { x: t.clientX, y: t.clientY };
+          }
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', e => {
+        if (!playing) return;
+        for (let t of e.changedTouches) {
+          if (t.identifier === aimTouchId && lastTouchX !== null) {
+            const sens = 0.005 * sensMult;
+            camYaw -= (t.clientX - lastTouchX) * sens;
+            camPitch = Math.max(0.12, Math.min(0.85, camPitch + (t.clientY - lastTouchY) * sens));
+            camManualTimer = 1.6;
+            lastTouchX = t.clientX; lastTouchY = t.clientY;
+          }
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchend', e => {
+        for (let t of e.changedTouches) {
+          if (t.identifier === aimTouchId) {
+            if (touchStartPos && Math.hypot(t.clientX - touchStartPos.x, t.clientY - touchStartPos.y) < 12) {
+              tryClickCastle3D(t.clientX, t.clientY);
+            }
+            aimTouchId = null; lastTouchX = null; lastTouchY = null; touchStartPos = null;
+          }
+        }
+      }, { passive: true });
+
+      // Virtual Joystick
+      let joyTouchId = null, joyDragging = false;
+      const joyMaxR = 42;
+      function updateJoy(cxPos, cyPos) {
+        const rect = joystickZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+        let dx = cxPos - cx, dy = cyPos - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > joyMaxR) { dx = (dx / dist) * joyMaxR; dy = (dy / dist) * joyMaxR; }
+        joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        touchDir.x = dx / joyMaxR; touchDir.y = dy / joyMaxR;
+      }
+      function resetJoy() {
+        joyTouchId = null; joyDragging = false;
+        joystickKnob.style.transform = 'translate(0px, 0px)';
+        touchDir.x = 0; touchDir.y = 0;
+      }
+      joystickZone.addEventListener('touchstart', e => { e.preventDefault(); initAudio(); const t = e.changedTouches[0]; if (t) { joyTouchId = t.identifier; updateJoy(t.clientX, t.clientY); } });
+      joystickZone.addEventListener('touchmove', e => { e.preventDefault(); for (let t of e.changedTouches) { if (t.identifier === joyTouchId) updateJoy(t.clientX, t.clientY); } });
+      joystickZone.addEventListener('touchend', e => { for (let t of e.changedTouches) { if (t.identifier === joyTouchId) resetJoy(); } });
+      joystickZone.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); initAudio(); joyDragging = true; updateJoy(e.clientX, e.clientY); });
+      window.addEventListener('mousemove', e => { if (joyDragging) updateJoy(e.clientX, e.clientY); });
+      window.addEventListener('mouseup', () => { if (joyDragging) resetJoy(); });
+
+      // Buttons
+      document.getElementById('btnCmdFollow').addEventListener('click', () => setStance('FOLLOW'));
+      document.getElementById('btnCmdAttack').addEventListener('click', () => setStance('ATTACK'));
+      document.getElementById('btnCmdShield').addEventListener('click', () => setStance('SHIELD'));
+      document.getElementById('tFollow').addEventListener('click', () => setStance('FOLLOW'));
+      document.getElementById('tAttack').addEventListener('click', () => setStance('ATTACK'));
+      document.getElementById('tShield').addEventListener('click', () => setStance('SHIELD'));
+      document.getElementById('tCamReset').addEventListener('click', () => {
+        const me = kings[myFactionId];
+        if (me) { camYaw = me.yaw; camOffsetYaw = 0; camPitch = 0.28; camManualTimer = 0; }
+      });
+      const btnToggleCastleList = document.getElementById('btnToggleCastleList');
+      const castleFoldIcon = document.getElementById('castleFoldIcon');
+      let castleFolded = false;
+      btnToggleCastleList.addEventListener('click', e => {
+        e.stopPropagation();
+        castleFolded = !castleFolded;
+        castleList.classList.toggle('hidden', castleFolded);
+        castleFoldIcon.textContent = castleFolded ? '▸' : '▾';
+      });
+      document.getElementById('btnFullscreen').addEventListener('click', () => {
+        const el = document.documentElement;
+        if (!document.fullscreenElement) {
+          if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+          else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+        } else {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        }
+      });
+      document.getElementById('tSlash').addEventListener('touchstart', e => { e.preventDefault(); initAudio(); kingSlash(); });
+      document.getElementById('tSlash').addEventListener('mousedown', e => { e.preventDefault(); initAudio(); kingSlash(); });
+
+      document.getElementById('btnContinuePlay').addEventListener('click', () => { victoryModal.classList.add('hidden'); });
+      document.getElementById('btnPlayAgain').addEventListener('click', () => { startMatch(); });
+
+      btnHost.addEventListener('click', () => setupPeerHost(0));
+      btnCopyCode.addEventListener('click', () => {
+        const txt = hostCodeText.textContent;
+        if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
+        netStatus.textContent = `Код ${txt} скопирован!`;
+      });
+      btnJoin.addEventListener('click', joinPeerFriend);
+      btnStartCoop.addEventListener('click', () => {
+        initAudio();
+        lockLandscape();
+        if (!requireName()) return;
+        netBadge.textContent = '🟢 Онлайн Война';
+        netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500 text-emerald-300 font-semibold shrink-0';
+        startMatch();
+        broadcastHost({ type: 'start' });
+      });
+      btnPlaySolo.addEventListener('click', () => {
+        initAudio();
+        lockLandscape();
+        if (!requireName()) return;
+        cleanupPeer();
+        mode = 'OFFLINE';
+        myFactionId = 0;
+        netBadge.textContent = 'Офлайн (ИИ)';
+        netBadge.className = 'text-[10px] sm:text-[11px] px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-semibold shrink-0';
+        startMatch();
+      });
+      btnLobby.addEventListener('click', () => { lobbyModal.classList.toggle('hidden'); });
+      btnMobileToggle.addEventListener('click', () => { mobileMode = !mobileMode; syncMobileUI(); });
+      btnMute.addEventListener('click', () => { isMuted = !isMuted; btnMute.textContent = isMuted ? '🔇' : '🔊'; });
+
+      window.addEventListener('resize', onResize);
+      window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+      window.onload = function () {
+        initThree();
+        onResize();
+        if (animId) cancelAnimationFrame(animId);
+        animId = requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
